@@ -1,0 +1,1 @@
+- **chore(types):** Clear 43 deferred dashboard TypeScript errors: 30 by giving the dashboard typecheck the Electron globals the whole-app program already has, 13 by precise types in five files. The API, dashboard and whole-app typecheck baselines are lowered to the live counts.
