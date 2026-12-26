@@ -7,6 +7,8 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
+import ts from "typescript";
 import {
   parseTscOutput,
   diffAgainstBaseline,
@@ -108,4 +110,16 @@ test("diffAgainstBaseline: a baselined error that fully disappears is reported a
   assert.equal(improvements.length, 1);
   assert.equal(improvements[0].liveCount, 0);
   assert.equal(improvements[0].baselineCount, 2);
+});
+
+test("tsconfig.typecheck-dashboard.json includes the Electron globals", () => {
+  // Without electron/types.d.ts, window.electronAPI is undeclared in this program and every
+  // access is reported as TS2339, although the whole-app build program accepts it.
+  const configPath = path.resolve("tsconfig.typecheck-dashboard.json");
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
+  assert.equal(error, undefined);
+
+  const { fileNames } = ts.parseJsonConfigFileContent(config, ts.sys, path.dirname(configPath));
+  assert.ok(fileNames.some((file) => file.endsWith("/electron/types.d.ts")));
+  assert.ok(fileNames.some((file) => file.includes("/src/app/(dashboard)/")));
 });

@@ -5,5 +5,7 @@
     "incremental": true,
     "tsBuildInfoFile": ".tsbuildinfo-typecheck-dashboard"
   },
-  "include": ["src/app/(dashboard)/**/*.ts", "src/app/(dashboard)/**/*.tsx"]
+  // electron/**/*.d.ts supplies the window.electronAPI global, as in tsconfig.build.json.
+  // Without it every electronAPI access becomes a phantom diagnostic.
+  "include": ["electron/**/*.d.ts", "src/app/(dashboard)/**/*.ts", "src/app/(dashboard)/**/*.tsx"]
 }

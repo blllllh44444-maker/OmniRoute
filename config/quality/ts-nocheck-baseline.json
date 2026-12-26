@@ -22,7 +22,7 @@
     "src/lib/usage/migrations.ts"
   ],
   "_program": {
-    "files": 6072,
+    "files": 7953,
     "include": [
       "electron/**/*.d.ts",
       "src/**/*.ts",

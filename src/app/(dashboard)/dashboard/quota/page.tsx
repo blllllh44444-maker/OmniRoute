@@ -32,6 +32,11 @@ function QuotaProviderLimits({ autoRefreshInterval }: { autoRefreshInterval: num
   );
 }
 
+type QuotaAutoRefreshSettings = {
+  autoRefreshProviderQuota?: unknown;
+  autoRefreshProviderQuotaInterval?: unknown;
+};
+
 export default function QuotaPage() {
   const tSidebar = useTranslations("sidebar");
   const tHeader = useTranslations("header");
@@ -41,7 +46,7 @@ export default function QuotaPage() {
   useEffect(() => {
     fetch("/api/settings")
       .then((r) => (r.ok ? r.json() : {}))
-      .then((data) => {
+      .then((data: QuotaAutoRefreshSettings) => {
         if (typeof data.autoRefreshProviderQuota === "boolean") {
           setAutoRefreshEnabled(data.autoRefreshProviderQuota);
         }
