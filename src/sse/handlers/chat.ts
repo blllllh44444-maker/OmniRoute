@@ -83,6 +83,7 @@ import {
 } from "@/lib/db/sessionAccountAffinity";
 import { dispatchChatWithAffinityEviction } from "./chatDispatch";
 import { getCachedSettings, getCombosCacheVersion } from "@/lib/db/readCache";
+import { RATE_LIMIT_TOKEN_BUDGET_CODE } from "@omniroute/open-sse/services/rateLimitManager/errors";
 import { comboCheckProvider, ghComboGate } from "./chat/githubLiveCatalogFilter.ts";
 import { markEmergencyFallback } from "./emergencyFallbackHeader.ts";
 import { evaluateComboTargetPreflight } from "./chat/comboTargetKeyPolicy.ts";
@@ -1772,6 +1773,8 @@ async function handleSingleModelChat(
   // STREAM_EARLY_EOF_SIBLING_FAILOVER_ENABLED: at most ONE sibling hop per request. Keeps the
   // original early-EOF 502 so an exhausted sibling pool surfaces it verbatim (combo detection).
   let earlyEofOriginal: Response | null = null;
+  // Last local TPM/TPD refusal, returned as is when no other account can serve the request.
+  let tokenBudgetRefusal: { error: unknown; response: Response } | null = null;
   const sameAccountTransportRetries = new Map<string, number>();
   const occupancySessionKey =
     runtimeOptions.sessionAffinityKey ?? runtimeOptions.sessionId ?? `request:${randomUUID()}`;
@@ -1893,6 +1896,10 @@ async function handleSingleModelChat(
             );
             continue requestAttemptLoop;
           }
+        }
+
+        if (tokenBudgetRefusal && lastError === tokenBudgetRefusal.error) {
+          return tokenBudgetRefusal.response;
         }
 
         const breakerFailureStatus = Number(lastStatus);
@@ -2429,7 +2436,8 @@ async function handleSingleModelChat(
         return withSelectedConnectionHeader(result.response, credentials?.connectionId);
       }
 
-      if (result.errorType === "account_semaphore_capacity") {
+      const isTokenBudgetSpent = result.errorCode === RATE_LIMIT_TOKEN_BUDGET_CODE;
+      if (result.errorType === "account_semaphore_capacity" || isTokenBudgetSpent) {
         // Local concurrency pressure is not an upstream quota failure. Prefer another
         // account when possible; pinned combo steps fall through to combo orchestration.
         if (hasForcedConnection) {
@@ -2438,8 +2446,12 @@ async function handleSingleModelChat(
 
         log.warn(
           "AUTH",
-          `Account ${accountId}... at local concurrency cap, trying fallback account`
+          `Account ${accountId}... at local ${isTokenBudgetSpent ? "token limit" : "concurrency cap"}, trying fallback account`
         );
+        if (isTokenBudgetSpent) {
+          const response = withSelectedConnectionHeader(result.response, credentials.connectionId);
+          tokenBudgetRefusal = { error: result.error, response };
+        }
         excludedConnectionIds.add(credentials.connectionId);
         lastError = result.error;
         lastStatus = result.status;

@@ -14,6 +14,7 @@ import { saveRequestUsage } from "@/lib/usageDb";
 import { recordKeyQuotaUsage } from "@/domain/keyQuota";
 import { formatUsageLog } from "@/lib/usage/tokenAccounting";
 import { COLORS } from "../../utils/stream.ts";
+import { recordConnectionTokens } from "../../services/rateLimitManager/tokenBudget.ts";
 import { recordTokenUsage } from "../../services/tokenLimitCounter.ts";
 import { computeBillableTokens } from "./upstreamTimeouts.ts";
 import { type EffectiveServiceTier } from "./serviceTier.ts";
@@ -93,5 +94,6 @@ export function recordNonStreamingUsageStats(
 
   if (ctx.traceEnabled) logUsageTrace(usage, ctx.provider, ctx.connectionId);
   persistUsageRow(usage, ctx);
+  recordConnectionTokens(ctx.connectionId, computeBillableTokens(usage));
   recordBillableTokens(usage, ctx.apiKeyInfo, ctx.provider, ctx.model);
 }

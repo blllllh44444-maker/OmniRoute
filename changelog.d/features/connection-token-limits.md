@@ -1,0 +1,1 @@
+- **feat(sse):** enforce the per-connection TPM and TPD limits set in the edit-connection form, with rolling counters that survive a restart and failover to another account or combo target when a connection is spent

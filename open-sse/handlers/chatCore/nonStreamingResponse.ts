@@ -50,6 +50,11 @@ import { buildPostCallGuardrailContext } from "../chatCore/postCallGuardrailCont
 import { buildNonStreamingResponseHeaders } from "../chatCore/nonStreamingResponseHeaders.ts";
 import { maybeWrapForcedNonStreamingResponsesJson } from "../chatCore/responsesJsonToSse.ts";
 import { runProviderExecutionPipeline } from "../chatCore/providerExecutionPipeline.ts";
+import {
+  getTrustedLocalRateLimitError,
+  markTrustedLocalRateLimitResponse,
+  RATE_LIMIT_TOKEN_BUDGET_CODE,
+} from "../../services/rateLimitManager/errors.ts";
 import { runNonStreamingProviderLeg } from "../chatCore/nonStreamingProviderLeg.ts";
 import type { NonStreamingProviderLegResult } from "@/lib/skills/toolLoopTypes.ts";
 import { finalizeToolLoopError } from "../chatCore/nonStreamingFinalization.ts";
@@ -1112,7 +1117,9 @@ export async function runNonStreamingResponse(deps: NonStreamingDeps) {
       };
     // isSemaphoreCapacityError already reads the code through getSafeErrorMetadata,
     // so a hostile rejection cannot escape this classification.
-    if (isSemaphoreCapacityError(error)) {
+    const isTokenBudgetSpent =
+      getTrustedLocalRateLimitError(error)?.code === RATE_LIMIT_TOKEN_BUDGET_CODE;
+    if (isTokenBudgetSpent || isSemaphoreCapacityError(error)) {
       const semaphoreCode = errorMetadata.code as string;
       appendRequestLog({
         model,
@@ -1130,11 +1137,17 @@ export async function runNonStreamingResponse(deps: NonStreamingDeps) {
         cacheSource: "upstream",
       });
       persistFailureUsage(HTTP_STATUS.RATE_LIMITED, semaphoreCode);
-      const result = createErrorResult(HTTP_STATUS.RATE_LIMITED, failureMessage);
+      const result = createErrorResult(
+        HTTP_STATUS.RATE_LIMITED,
+        failureMessage,
+        null,
+        isTokenBudgetSpent ? semaphoreCode : undefined
+      );
+      markTrustedLocalRateLimitResponse(result.response, error);
       return {
         response: {
           ...result,
-          errorType: "account_semaphore_capacity",
+          errorType: isTokenBudgetSpent ? undefined : "account_semaphore_capacity",
           errorCode: semaphoreCode,
         },
         carry: {

@@ -407,6 +407,24 @@ glm-5=1
 glm-4.7=3
 ```
 
+### Token limits per connection (`tpm` / `tpd`)
+
+`rateLimitOverrides.tpm` and `rateLimitOverrides.tpd` (connection modal: **TPM** / **TPD**)
+cap the tokens one connection may spend in a rolling 60 seconds and a rolling 24 hours.
+Implementation: `open-sse/services/rateLimitManager/tokenBudget.ts`, checked in
+`withRateLimit()`.
+
+- **What is counted:** input + output + reasoning tokens reported by completed chat
+  responses. Usage is known only after a response completes, so requests already in
+  flight can overshoot the limit.
+- **When spent:** the connection is skipped and another account of the provider, or the
+  next combo target, serves the request. If none can, the client gets HTTP 429 with
+  `code: "RATE_LIMIT_TOKEN_BUDGET"` and the wait in the message. The refusal is local: it
+  does not cool the connection, lock the model or count toward the provider breaker.
+- **Restart:** counters live in memory and are seeded from `usage_history` on first use.
+- **Requires rate-limit protection** on the connection, like the other overrides. `0` or
+  empty means no limit.
+
 ### Quota-share request serialization
 
 When a quota-share dispatch targets a connection that declares a positive

@@ -12,6 +12,7 @@
 
 import { saveRequestUsage } from "@/lib/usageDb";
 import { recordKeyQuotaUsage } from "@/domain/keyQuota";
+import { recordConnectionTokens } from "../../services/rateLimitManager/tokenBudget.ts";
 import { recordTokenUsage } from "../../services/tokenLimitCounter.ts";
 import { computeBillableTokens } from "./upstreamTimeouts.ts";
 import { type EffectiveServiceTier } from "./serviceTier.ts";
@@ -80,5 +81,6 @@ export function recordStreamingUsageStats(
 ): void {
   if (!usage || typeof usage !== "object") return;
   persistStreamingUsageRow(usage, ctx);
+  recordConnectionTokens(ctx.connectionId, computeBillableTokens(usage));
   recordStreamingBillableTokens(usage, ctx);
 }

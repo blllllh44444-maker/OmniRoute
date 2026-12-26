@@ -251,6 +251,7 @@ const SAFE_PUBLIC_ERROR_IDENTIFIERS = new Set([
   "rate_limit_queue_full",
   "rate_limit_queue_timeout",
   "rate_limit_queue_wedged",
+  "rate_limit_token_budget",
   "rate_limit_reached",
   "rate_limited",
   "reached_limit",

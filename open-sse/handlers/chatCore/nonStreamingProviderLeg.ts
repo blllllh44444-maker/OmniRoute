@@ -24,6 +24,10 @@ import { restoreNonStreamingToolNames } from "./passthroughToolNames.ts";
 import { extractUsageFromResponse } from "../usageExtractor.ts";
 import { sanitizeUsagePayloadForRequest } from "../../utils/usageTracking.ts";
 import { createErrorResult, formatProviderError } from "../../utils/error.ts";
+import {
+  getTrustedLocalRateLimitError,
+  RATE_LIMIT_TOKEN_BUDGET_CODE,
+} from "../../services/rateLimitManager/errors.ts";
 import { isLocalStreamLifecycleError } from "@/shared/utils/circuitBreaker";
 import { unwrapClinepassEnvelope } from "../../utils/clinepassEnvelope.ts";
 import { unwrapClineNonStreamingEnvelope } from "./clineResponseEnvelope.ts";
@@ -484,7 +488,9 @@ export async function runNonStreamingProviderLeg(
       !!error &&
       typeof error === "object" &&
       ((error as { code?: unknown }).code === "SEMAPHORE_TIMEOUT" ||
-        (error as { code?: unknown }).code === "SEMAPHORE_QUEUE_FULL")
+        (error as { code?: unknown }).code === "SEMAPHORE_QUEUE_FULL" ||
+        // Local TPM/TPD refusal: keep its 429 instead of the 502 provider-failure default.
+        getTrustedLocalRateLimitError(error)?.code === RATE_LIMIT_TOKEN_BUDGET_CODE)
     ) {
       throw error;
     }

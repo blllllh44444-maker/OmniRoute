@@ -232,6 +232,7 @@ test("public identifier vocabulary preserves current internal machine-readable c
     "RATE_LIMIT_EXECUTION_TIMEOUT",
     "RATE_LIMIT_QUEUE_FULL",
     "RATE_LIMIT_QUEUE_WEDGED",
+    "RATE_LIMIT_TOKEN_BUDGET",
     "RATE_LIMIT_QUEUE_TIMEOUT",
     "rate_limit_queue_wedged",
     "429",
