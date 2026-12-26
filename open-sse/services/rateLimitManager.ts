@@ -36,6 +36,7 @@ import {
   toPlainHeaders,
 } from "./rateLimitManager/headers";
 import { checkQueueAdmission } from "./rateLimitManager/admission";
+import { checkTokenBudget, resetTokenBudgets } from "./rateLimitManager/tokenBudget";
 import { isConnectionAutoProtected } from "./rateLimitManager/autoProtection";
 import { enabledConnections } from "./rateLimitManager/protectionState";
 export { isRateLimitEnabled } from "./rateLimitManager/protectionState";
@@ -619,7 +620,7 @@ function getLimiter(provider, connectionId, model = null) {
       const defaults = buildLimiterDefaults();
       const overrides = connectionRateLimitOverrides.get(connectionId);
       // 0/missing overrides fall through to defaults (an rpm of 0 would set
-      // reservoir=0 = depleted forever). TODO: TPM/TPD need own buckets.
+      // reservoir=0 = depleted forever). TPM/TPD: see tokenBudget.ts.
       if (overrides) Object.assign(defaults, buildOverrideUpdates(overrides));
       const learned = learnedLimits.get(key);
       if (learned?.capRequests && learned.capWindowMs && !hasRpmOverride(connectionId)) {
@@ -698,6 +699,12 @@ export async function withRateLimit(
     err.name = "AbortError";
     throw err;
   }
+
+  const tokenBudgetErr = checkTokenBudget(
+    connectionId,
+    connectionRateLimitOverrides.get(connectionId)
+  );
+  if (tokenBudgetErr) throw tokenBudgetErr;
 
   const queueBudgetMs = resolveRequestQueueMaxWaitMs(
     provider,
@@ -824,6 +831,9 @@ export async function withRateLimit(
       clearTimeout(delayId);
       delayId = null;
     }
+    // Re-check: requests ahead of this one may have spent the budget while it was queued.
+    const spentErr = checkTokenBudget(connectionId, connectionRateLimitOverrides.get(connectionId));
+    if (spentErr) return Promise.reject(spentErr);
     return (fn as unknown as (s?: AbortSignal) => Promise<unknown>)(signal ?? undefined);
   };
   // A queued job must run in the async context of the caller that scheduled
@@ -1178,6 +1188,7 @@ export async function __resetRateLimitManagerForTests() {
   initialized = false;
   limiterLastUsed.clear();
   preservedReplacementSettings.clear();
+  resetTokenBudgets();
   limiterFactory = defaultLimiterFactory;
   limiterWatchdog.reset();
   shutdownHandlersRegistered = false;

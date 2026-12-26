@@ -13,6 +13,7 @@
 
 import { recordMissingUsageMetrics, saveRequestUsage } from "@/lib/usageDb";
 import { boundKeyQuotaReservation, recordKeyQuotaUsage } from "@/domain/keyQuota";
+import { recordConnectionTokens } from "../../services/rateLimitManager/tokenBudget.ts";
 import { recordTokenUsage } from "../../services/tokenLimitCounter.ts";
 import { computeBillableTokens } from "./upstreamTimeouts.ts";
 import { type EffectiveServiceTier } from "./serviceTier.ts";
@@ -112,5 +113,6 @@ export function recordStreamingUsageStats(
   // the client's request, so counting this attempt as well would use up the key's rpm early.
   if (ctx.isCombo && !isObject(usage) && !ctx.emittedOutput) return;
   const counted = isObject(usage) ? usage : isObject(ctx.partialUsage) ? ctx.partialUsage : null;
+  if (counted) recordConnectionTokens(ctx.connectionId, computeBillableTokens(counted));
   recordStreamingBillableTokens(counted, ctx);
 }

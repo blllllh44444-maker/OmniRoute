@@ -66,6 +66,11 @@ import { buildNonStreamingResponseHeaders } from "../chatCore/nonStreamingRespon
 import { maybeWrapForcedNonStreamingResponsesJson } from "../chatCore/responsesJsonToSse.ts";
 import { extractToolSchemaMap } from "../../translator/response/openai-responses/toolSchemas.ts";
 import { runProviderExecutionPipeline } from "../chatCore/providerExecutionPipeline.ts";
+import {
+  getTrustedLocalRateLimitError,
+  markTrustedLocalRateLimitResponse,
+  RATE_LIMIT_TOKEN_BUDGET_CODE,
+} from "../../services/rateLimitManager/errors.ts";
 import { PIPELINE_ACCOUNT_BLOCK_MS } from "../../services/accountSemaphore.ts";
 import { admitQuotaShareRotation } from "../chatCore/quotaSharePreHook.ts";
 import {
@@ -1496,7 +1501,9 @@ export async function runNonStreamingResponse(deps: NonStreamingDeps) {
     }
     // isSemaphoreCapacityError already reads the code through getSafeErrorMetadata,
     // so a hostile rejection cannot escape this classification.
-    if (isSemaphoreCapacityError(error)) {
+    const isTokenBudgetSpent =
+      getTrustedLocalRateLimitError(error)?.code === RATE_LIMIT_TOKEN_BUDGET_CODE;
+    if (isTokenBudgetSpent || isSemaphoreCapacityError(error)) {
       const semaphoreCode = errorMetadata.code as string;
       appendRequestLog({
         model,
@@ -1515,11 +1522,17 @@ export async function runNonStreamingResponse(deps: NonStreamingDeps) {
         cacheSource: "upstream",
       });
       persistFailureUsage(HTTP_STATUS.RATE_LIMITED, semaphoreCode);
-      const result = createErrorResult(HTTP_STATUS.RATE_LIMITED, failureMessage);
+      const result = createErrorResult(
+        HTTP_STATUS.RATE_LIMITED,
+        failureMessage,
+        null,
+        isTokenBudgetSpent ? semaphoreCode : undefined
+      );
+      markTrustedLocalRateLimitResponse(result.response, error);
       return {
         response: {
           ...result,
-          errorType: "account_semaphore_capacity",
+          errorType: isTokenBudgetSpent ? undefined : "account_semaphore_capacity",
           errorCode: semaphoreCode,
         },
         carry: {

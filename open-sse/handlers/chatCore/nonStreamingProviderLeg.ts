@@ -34,6 +34,10 @@ import { readDigitalOceanError } from "../../utils/digitaloceanError.ts";
 import { readDigitalOceanResetAt } from "../../services/rateLimitManager/headers.ts";
 import { cacheCreationFields } from "../../utils/cacheWriteUsage.ts";
 import { sanitizeUsagePayloadForRequest } from "../../utils/usageTracking.ts";
+import {
+  getTrustedLocalRateLimitError,
+  RATE_LIMIT_TOKEN_BUDGET_CODE,
+} from "../../services/rateLimitManager/errors.ts";
 import { readBuyerCostMicro } from "../../utils/buyerCostMicro.ts";
 import {
   createErrorResult,
@@ -218,6 +222,8 @@ function rethrowIfOwnedByCaller(error: unknown): void {
   if (
     code === "SEMAPHORE_TIMEOUT" ||
     code === "SEMAPHORE_QUEUE_FULL" ||
+    // Local TPM/TPD refusal: keep its 429 instead of the 502 provider-failure default.
+    getTrustedLocalRateLimitError(error)?.code === RATE_LIMIT_TOKEN_BUDGET_CODE ||
     code === "QUEUED_ACCOUNT_UNAVAILABLE" ||
     code === "MUSE_OWNERSHIP_REJECTED" ||
     code === "LEASE_REQUIRED" ||

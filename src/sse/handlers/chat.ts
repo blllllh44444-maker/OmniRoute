@@ -142,6 +142,7 @@ import {
 import { dispatchChatWithAffinityEviction } from "./chatDispatch";
 import { expandChatPromptTemplates } from "@/lib/promptTemplateExpand";
 import { getCachedSettings, getCombosCacheVersion } from "@/lib/db/readCache";
+import { RATE_LIMIT_TOKEN_BUDGET_CODE } from "@omniroute/open-sse/services/rateLimitManager/errors";
 import { isManagedComboUnsupported } from "./chat/managedComboSupport.ts";
 import * as muse from "./chat/museOwnership.ts";
 import { upstreamErrorCodeOf } from "./chat/retryErrorCode.ts";
@@ -2268,6 +2269,8 @@ async function handleSingleModelChat(
   // STREAM_EARLY_EOF_SIBLING_FAILOVER_ENABLED: at most ONE sibling hop per request. Keeps the
   // original early-EOF 502 so an exhausted sibling pool surfaces it verbatim (combo detection).
   let earlyEofOriginal: Response | null = null;
+  // Last local TPM/TPD refusal, returned as is when no other account can serve the request.
+  let tokenBudgetRefusal: { error: unknown; response: Response } | null = null;
   // Preferred connection start timeout is a single-hop routing hint, never a cooldown.
   let preferredTimeoutOriginal: Response | null = null;
   const failoverOnly = createFailoverOnlyTracker(runtimeOptions.revokedCredentialFailoverGuard);
@@ -2527,6 +2530,10 @@ async function handleSingleModelChat(
             });
             if (declined) log.info("COOLDOWN_RETRY", `${provider}/${model} ${declined}`);
           }
+        }
+
+        if (tokenBudgetRefusal && lastError === tokenBudgetRefusal.error) {
+          return tokenBudgetRefusal.response;
         }
 
         // Nothing was sent by this handler (a later combo target) and every account left is
@@ -3356,7 +3363,8 @@ async function handleSingleModelChat(
         return withRoutingTelemetry(result.response, credentials?.connectionId);
       }
 
-      if (result.errorType === "account_semaphore_capacity") {
+      const isTokenBudgetSpent = result.errorCode === RATE_LIMIT_TOKEN_BUDGET_CODE;
+      if (result.errorType === "account_semaphore_capacity" || isTokenBudgetSpent) {
         // Local concurrency pressure is not an upstream quota failure. Prefer another
         // account when possible; pinned combo steps fall through to combo orchestration.
         if (noInRequestFallback) {
@@ -3365,8 +3373,12 @@ async function handleSingleModelChat(
 
         log.warn(
           "AUTH",
-          `Account ${accountId}... at local concurrency cap, trying fallback account`
+          `Account ${accountId}... at local ${isTokenBudgetSpent ? "token limit" : "concurrency cap"}, trying fallback account`
         );
+        if (isTokenBudgetSpent) {
+          const response = withRoutingTelemetry(result.response, credentials.connectionId);
+          tokenBudgetRefusal = { error: result.error, response };
+        }
         noteAccountFallback("capacity", credentials.connectionId);
         excludedConnectionIds.add(credentials.connectionId);
         lastError = result.error;
